@@ -26,6 +26,7 @@ class FloatingOverlayService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onCreate() {
         super.onCreate()
+        instance = this
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -70,7 +71,7 @@ class FloatingOverlayService : Service() {
         wm.updateViewLayout(root, params)
     }
     fun showScan(text: String) { if (::info.isInitialized) info.text = text }
-    override fun onDestroy() { if (::root.isInitialized) wm.removeView(root); super.onDestroy() }
+    override fun onDestroy() { if (::root.isInitialized) wm.removeView(root); instance = null; super.onDestroy() }
 
     companion object {
         @Volatile var instance: FloatingOverlayService? = null
