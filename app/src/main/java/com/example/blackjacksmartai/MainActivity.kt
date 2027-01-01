@@ -34,7 +34,7 @@ class MainActivity : ComponentActivity() {
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
             return
         }
-        ContextCompat.startForegroundService(this, Intent(this, FloatingOverlayService::class.java))
+        startService(Intent(this, FloatingOverlayService::class.java))
     }
 
     private fun requestCapture() {
