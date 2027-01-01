@@ -1,8 +1,14 @@
 package com.example.blackjacksmartai
 
+import android.content.Intent
+import android.media.projection.MediaProjectionManager
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -11,16 +17,48 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { BlackjackApp() }
+        setContent { BlackjackApp(
+            onStartOverlay = { startOverlay() },
+            onStartCapture = { requestCapture() },
+            onStopOverlay = { stopService(Intent(this, CardCaptureService::class.java)); stopService(Intent(this, FloatingOverlayService::class.java)) }
+        ) }
+    }
+
+    private fun startOverlay() {
+        if (!Settings.canDrawOverlays(this)) {
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            return
+        }
+        ContextCompat.startForegroundService(this, Intent(this, FloatingOverlayService::class.java))
+    }
+
+    private fun requestCapture() {
+        if (!Settings.canDrawOverlays(this)) {
+            startOverlay()
+            return
+        }
+        val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        captureLauncher.launch(manager.createScreenCaptureIntent())
+    }
+
+    private val captureLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == RESULT_OK && result.data != null) {
+            val intent = Intent(this, CardCaptureService::class.java).apply {
+                putExtra(CardCaptureService.EXTRA_RESULT_CODE, result.resultCode)
+                putExtra(CardCaptureService.EXTRA_DATA, result.data)
+            }
+            ContextCompat.startForegroundService(this, intent)
+        }
     }
 }
 
 @Composable
-private fun BlackjackApp() {
+private fun BlackjackApp(onStartOverlay: () -> Unit, onStartCapture: () -> Unit, onStopOverlay: () -> Unit) {
     var playerInput by remember { mutableStateOf("10, 6") }
     var dealerInput by remember { mutableStateOf("10") }
     var doubleAllowed by remember { mutableStateOf(true) }
@@ -38,122 +76,60 @@ private fun BlackjackApp() {
         surface = androidx.compose.ui.graphics.Color(0xFF1B241E)
     )) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text("BLACKJACK", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black)
-                Text("SMART AI  •  ANALISIS STRATEGI", color = MaterialTheme.colorScheme.primary,
-                    style = MaterialTheme.typography.labelLarge)
-                Text("Masukkan nilai kartu dipisahkan koma. Contoh: A, 7 atau 10, 6.")
-                OutlinedTextField(
-                    value = playerInput, onValueChange = { playerInput = it; result = null },
-                    modifier = Modifier.fillMaxWidth(), label = { Text("Kartu pemain") },
-                    supportingText = { Text("A, 2–10, J, Q, K") }, singleLine = true
-                )
-                OutlinedTextField(
-                    value = dealerInput, onValueChange = { dealerInput = it; result = null },
-                    modifier = Modifier.fillMaxWidth(), label = { Text("Kartu terbuka dealer") },
-                    supportingText = { Text("Masukkan satu kartu dealer") }, singleLine = true
-                )
+                Text("SMART AI • FLOATING + AUTO CARD SCAN", color = MaterialTheme.colorScheme.primary)
+                Text("Mode mengambang dapat dipindah, diubah ukuran, dan transparansinya.")
+                Button(onClick = onStartOverlay, modifier = Modifier.fillMaxWidth()) { Text("TAMPILKAN JENDELA MENGAMBANG") }
+                OutlinedButton(onClick = onStartCapture, modifier = Modifier.fillMaxWidth()) { Text("MULAI BACA KARTU OTOMATIS (IZIN LAYAR)") }
+                Text("Untuk berhenti, gunakan tombol STOP pada jendela mengambang.")
+                OutlinedTextField(value = playerInput, onValueChange = { playerInput = it; result = null },
+                    modifier = Modifier.fillMaxWidth(), label = { Text("Kartu pemain (manual/cadangan)") }, singleLine = true)
+                OutlinedTextField(value = dealerInput, onValueChange = { dealerInput = it; result = null },
+                    modifier = Modifier.fillMaxWidth(), label = { Text("Kartu terbuka dealer") }, singleLine = true)
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    FilterChip(selected = doubleAllowed, onClick = { doubleAllowed = !doubleAllowed },
-                        label = { Text("Double diizinkan") })
-                    FilterChip(selected = surrenderAllowed, onClick = { surrenderAllowed = !surrenderAllowed },
-                        label = { Text("Surrender") })
+                    FilterChip(selected = doubleAllowed, onClick = { doubleAllowed = !doubleAllowed }, label = { Text("Double diizinkan") })
+                    FilterChip(selected = surrenderAllowed, onClick = { surrenderAllowed = !surrenderAllowed }, label = { Text("Surrender") })
                 }
-                Button(
-                    onClick = {
-                        val player = BlackjackStrategy.parseCards(playerInput)
-                        val dealer = BlackjackStrategy.parseCards(dealerInput)
-                        if (player == null || dealer == null || dealer.size != 1) {
-                            error = "Periksa input kartu. Pemain minimal satu kartu dan dealer tepat satu kartu."
-                            result = null
-                        } else {
-                            val dealerValue = dealer.first()
-                            result = BlackjackStrategy.recommend(player, dealerValue, doubleAllowed, surrenderAllowed)
-                            val total = BlackjackStrategy.value(player).total
-                            history = (listOf("Pemain $playerInput (total $total) vs dealer $dealerInput → ${result!!.first.label}") + history).take(20)
-                            error = ""
-                        }
-                    }, modifier = Modifier.fillMaxWidth()
-                ) { Text("ANALISIS SEKARANG") }
-
+                Button(onClick = {
+                    val player = BlackjackStrategy.parseCards(playerInput)
+                    val dealer = BlackjackStrategy.parseCards(dealerInput)
+                    if (player == null || dealer == null || dealer.size != 1) {
+                        error = "Periksa input kartu. Pemain minimal satu kartu dan dealer tepat satu kartu."; result = null
+                    } else {
+                        result = BlackjackStrategy.recommend(player, dealer.first(), doubleAllowed, surrenderAllowed)
+                        history = (listOf("Pemain $playerInput vs dealer $dealerInput → ${result!!.first.label}") + history).take(20)
+                        error = ""
+                    }
+                }, modifier = Modifier.fillMaxWidth()) { Text("ANALISIS MANUAL") }
                 if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
                 result?.let { (move, reason) ->
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("REKOMENDASI", color = MaterialTheme.colorScheme.primary,
-                                style = MaterialTheme.typography.labelLarge)
-                            Text(move.label, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Black)
-                            Text(move.detail, fontWeight = FontWeight.SemiBold)
-                            Text(reason)
-                            val cards = BlackjackStrategy.parseCards(playerInput)!!
-                            val hand = BlackjackStrategy.value(cards)
-                            Text("Total pemain: ${hand.total}${if (hand.soft) " (soft)" else " (hard)"}")
-                        }
-                    }
+                    Card { Column(Modifier.padding(16.dp)) {
+                        Text("REKOMENDASI: ${move.label}", style = MaterialTheme.typography.headlineSmall)
+                        Text(move.detail); Text(reason)
+                    } }
                 }
-                Divider(color = MaterialTheme.colorScheme.outlineVariant)
+                Divider()
                 Text("SMART BET ADVISOR", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black)
-                Text("Profil risiko: SEDANG", color = MaterialTheme.colorScheme.primary,
-                    style = MaterialTheme.typography.labelLarge)
-                Text("Masukkan modal, taruhan sekarang, dan total kerugian sesi. Gunakan angka tanpa pemisah.")
-                OutlinedTextField(
-                    value = bankrollInput, onValueChange = { bankrollInput = it.filter(Char::isDigit) },
-                    modifier = Modifier.fillMaxWidth(), label = { Text("Modal bermain") }, singleLine = true
-                )
-                OutlinedTextField(
-                    value = betInput, onValueChange = { betInput = it.filter(Char::isDigit) },
-                    modifier = Modifier.fillMaxWidth(), label = { Text("Taruhan saat ini") }, singleLine = true
-                )
-                OutlinedTextField(
-                    value = sessionLossInput, onValueChange = { sessionLossInput = it.filter(Char::isDigit) },
-                    modifier = Modifier.fillMaxWidth(), label = { Text("Kerugian bersih sesi saat ini") }, singleLine = true
-                )
+                Text("Profil risiko: SEDANG", color = MaterialTheme.colorScheme.primary)
+                OutlinedTextField(value = bankrollInput, onValueChange = { bankrollInput = it.filter(Char::isDigit) }, modifier = Modifier.fillMaxWidth(), label = { Text("Modal bermain") })
+                OutlinedTextField(value = betInput, onValueChange = { betInput = it.filter(Char::isDigit) }, modifier = Modifier.fillMaxWidth(), label = { Text("Taruhan saat ini") })
+                OutlinedTextField(value = sessionLossInput, onValueChange = { sessionLossInput = it.filter(Char::isDigit) }, modifier = Modifier.fillMaxWidth(), label = { Text("Kerugian sesi") })
                 val bankroll = bankrollInput.toLongOrNull() ?: 0L
-                val currentBet = betInput.toLongOrNull() ?: 0L
-                val sessionLoss = sessionLossInput.toLongOrNull() ?: 0L
-                val unitBet = (bankroll * 0.01).toLong()
-                val maxBet = (bankroll * 0.02).toLong()
-                val stopLoss = (bankroll * 0.05).toLong()
-                val betAdvice = when {
-                    bankroll <= 0L || currentBet <= 0L || sessionLoss < 0L ->
-                        "Periksa input modal, taruhan, dan kerugian sesi."
-                    sessionLoss >= stopLoss ->
-                        "BERHENTI — batas kerugian sesi 5% dari modal sudah tercapai."
-                    currentBet > maxBet ->
-                        "TURUNKAN BET — taruhan saat ini melebihi batas moderat 2% modal."
-                    currentBet > unitBet ->
-                        "JANGAN NAIK — pertimbangkan kembali ke unit dasar 1% modal."
-                    else ->
-                        "PERTAHANKAN BET — gunakan unit dasar sekitar 1% modal. Tidak ada alasan matematis untuk menaikkan taruhan dari hasil menang/kalah saja."
-                }
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("REKOMENDASI TARUHAN", color = MaterialTheme.colorScheme.primary,
-                            style = MaterialTheme.typography.labelLarge)
-                        Text(betAdvice, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text("Unit dasar (1%): ${unitBet}")
-                        Text("Batas per taruhan (2%): ${maxBet}")
-                        Text("Batas rugi sesi (5%): ${stopLoss}")
-                        Text("Sisa batas rugi sesi: ${(stopLoss - sessionLoss).coerceAtLeast(0L)}")
-                        Text(
-                            "Kenaikan taruhan hanya layak dipertimbangkan bila ada estimasi keunggulan matematis positif dari komposisi kartu/aturan meja yang benar-benar dicatat. Input kartu satu ronde tidak cukup untuk membuktikan keunggulan. Menang atau kalah beruntun bukan sinyal menaikkan bet.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                Text("RIWAYAT ANALISIS", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                if (history.isEmpty()) Text("Belum ada analisis.")
-                history.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
-                Text(
-                    "Catatan: strategi dasar adalah panduan probabilistik, bukan jaminan menang. Hasil bergantung pada aturan meja, jumlah dek, dan kartu yang sudah keluar. Gunakan batas dana dan jangan mengejar kerugian.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                val bet = betInput.toLongOrNull() ?: 0L
+                val loss = sessionLossInput.toLongOrNull() ?: 0L
+                val base = (bankroll * 0.01).toLong()
+                val max = (bankroll * 0.02).toLong()
+                val stop = (bankroll * 0.05).toLong()
+                Text(when {
+                    bankroll <= 0 || bet <= 0 -> "Periksa nilai modal dan taruhan."
+                    loss >= stop -> "BERHENTI — batas kerugian sesi 5% tercapai."
+                    bet > max -> "TURUNKAN BET — melebihi 2% modal."
+                    else -> "JANGAN KEJAR KALAH. Pertahankan unit dasar sekitar 1% modal: $base. Batas bet 2%: $max. Batas rugi sesi: $stop."
+                })
+                Text("Riwayat analisis: ${history.size}")
+                Text("Catatan: hasil OCR bisa keliru jika desain situs, animasi, atau posisi kartu tidak standar. Selalu cocokkan hasil deteksi sebelum mengikuti rekomendasi. Tidak ada strategi yang menjamin menang.")
             }
         }
     }
