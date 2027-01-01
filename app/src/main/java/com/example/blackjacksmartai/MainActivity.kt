@@ -80,10 +80,10 @@ private fun BlackjackApp(onStartOverlay: () -> Unit, onStartCapture: () -> Unit,
                 verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text("BLACKJACK", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black)
                 Text("SMART AI • FLOATING + AUTO CARD SCAN", color = MaterialTheme.colorScheme.primary)
-                Text("Mode mengambang dapat dipindah, diubah ukuran, dan transparansinya.")
+                Text("Jendela bisa dipindahkan, diubah ukuran dengan tombol +/− atau tarik sudut, diatur transparansinya, dan ditutup dengan X. Buka kembali kapan saja lewat tombol di bawah.")
                 Button(onClick = onStartOverlay, modifier = Modifier.fillMaxWidth()) { Text("TAMPILKAN JENDELA MENGAMBANG") }
                 OutlinedButton(onClick = onStartCapture, modifier = Modifier.fillMaxWidth()) { Text("MULAI BACA KARTU OTOMATIS (IZIN LAYAR)") }
-                Text("Untuk berhenti, gunakan tombol STOP pada jendela mengambang.")
+                Text("Tombol X hanya menutup jendela. Tombol STOP menghentikan pembacaan kartu dan menutup jendela. Untuk membukanya lagi, tekan TAMPILKAN JENDELA MENGAMBANG.")
                 OutlinedTextField(value = playerInput, onValueChange = { playerInput = it; result = null },
                     modifier = Modifier.fillMaxWidth(), label = { Text("Kartu pemain (manual/cadangan)") }, singleLine = true)
                 OutlinedTextField(value = dealerInput, onValueChange = { dealerInput = it; result = null },
